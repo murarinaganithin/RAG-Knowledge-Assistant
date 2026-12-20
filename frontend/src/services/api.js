@@ -1,6 +1,7 @@
 import { BENCHMARK_DATA } from '../data/benchmarkDataset';
 import { SAMPLE_CORPUS } from '../data/sampleCorpus';
 import { splitTextIntoChunks, runInBrowserRAG } from './inBrowserRag';
+import { getLlmConfig } from './freeLlmClient';
 
 // Key for custom user-configured cloud API URL (Render, Railway, Hugging Face)
 const API_URL_KEY = 'rag_cloud_backend_api_url';
@@ -282,6 +283,10 @@ export async function deleteDocument(filename) {
 export async function queryRAG(question, options = {}) {
   const base = getApiBaseUrl();
   const endpoint = base.endsWith('/api') ? `${base}/query` : `${base}/api/query`;
+  const llmCfg = getLlmConfig();
+  const backendLlmConfig = llmCfg.provider !== 'local' && llmCfg.apiKey
+    ? { provider: llmCfg.provider, api_key: llmCfg.apiKey, model: llmCfg.model }
+    : undefined;
 
   // 1. Attempt backend query if API is live (local or cloud)
   if (shouldTryBackend()) {
@@ -289,8 +294,8 @@ export async function queryRAG(question, options = {}) {
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, ...options }),
-        signal: AbortSignal.timeout(7000)
+        body: JSON.stringify({ question, llm_config: backendLlmConfig, ...options }),
+        signal: AbortSignal.timeout(12000)
       });
       if (res.ok) {
         return await res.json();
@@ -298,7 +303,7 @@ export async function queryRAG(question, options = {}) {
     } catch (e) {}
   }
 
-  // 2. Real In-Browser Hybrid RAG Engine (TF-IDF + BM25 + RRF over all 5 sample docs + user uploads)
+  // 2. Real In-Browser Hybrid RAG Engine (TF-IDF + BM25 + RRF + optional Free LLM)
   const userDocs = getStoredUserDocs();
-  return runInBrowserRAG(question, userDocs);
+  return await runInBrowserRAG(question, userDocs, llmCfg);
 }

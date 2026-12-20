@@ -318,3 +318,15 @@ if FRONTEND_DIST.exists():
         if file_path.is_file():
             return FileResponse(file_path)
         return FileResponse(FRONTEND_DIST / "index.html")
+else:
+    @app.get("/")
+    def root_status():
+        return {
+            "service": "RAG Knowledge Assistant API",
+            "status": "online",
+            "docs": "/docs",
+            "health": "/api/status",
+            "llm_env_configured": any(
+                os.getenv(k) for k in ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY")
+            )
+        }

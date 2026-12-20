@@ -1,13 +1,19 @@
 import React, { useState } from 'react';
-import { X, Cloud, Server, CheckCircle2, AlertCircle, ExternalLink, RefreshCw, Zap, Shield, ArrowRight } from 'lucide-react';
+import { X, Cloud, CheckCircle2, AlertCircle, ExternalLink, RefreshCw, Zap, Sparkles, KeyRound } from 'lucide-react';
 import { getApiBaseUrl, setApiBaseUrl, testBackendConnection } from '../services/api';
+import { FREE_LLM_PROVIDERS, getLlmConfig, saveLlmConfig } from '../services/freeLlmClient';
 
 export default function BackendConnectModal({ isOpen, onClose, onConnectionChanged, currentStatus }) {
   const [apiUrl, setApiUrl] = useState(getApiBaseUrl() === '/api' ? '' : getApiBaseUrl());
+  const initialLlm = getLlmConfig();
+  const [llmProvider, setLlmProvider] = useState(initialLlm.provider || 'local');
+  const [llmApiKey, setLlmApiKey] = useState(initialLlm.apiKey || '');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
 
   if (!isOpen) return null;
+
+  const selectedProviderMeta = FREE_LLM_PROVIDERS.find(p => p.id === llmProvider) || FREE_LLM_PROVIDERS[0];
 
   const handleTest = async () => {
     setTesting(true);
@@ -19,6 +25,7 @@ export default function BackendConnectModal({ isOpen, onClose, onConnectionChang
 
   const handleSave = () => {
     setApiBaseUrl(apiUrl);
+    saveLlmConfig({ provider: llmProvider, apiKey: llmApiKey, model: selectedProviderMeta.model });
     if (onConnectionChanged) onConnectionChanged();
     onClose();
   };
@@ -26,6 +33,9 @@ export default function BackendConnectModal({ isOpen, onClose, onConnectionChang
   const handleResetToBrowser = () => {
     setApiBaseUrl('');
     setApiUrl('');
+    setLlmProvider('local');
+    setLlmApiKey('');
+    saveLlmConfig({ provider: 'local', apiKey: '', model: '' });
     setTestResult(null);
     if (onConnectionChanged) onConnectionChanged();
     onClose();
@@ -166,6 +176,52 @@ export default function BackendConnectModal({ isOpen, onClose, onConnectionChang
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+          </div>
+
+          {/* Free AI Credits (Optional LLM Synthesizer) */}
+          <div className="space-y-2.5 pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-300 flex items-center space-x-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Free AI Credits (Optional LLM Answer Synthesis)</span>
+              </span>
+              {selectedProviderMeta.keyUrl && (
+                <a
+                  href={selectedProviderMeta.keyUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[11px] text-indigo-400 hover:text-indigo-300 flex items-center space-x-1"
+                >
+                  <span>Get Free Key</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+
+            <select
+              value={llmProvider}
+              onChange={(e) => setLlmProvider(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+            >
+              {FREE_LLM_PROVIDERS.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+
+            <p className="text-[11px] text-slate-400">{selectedProviderMeta.note}</p>
+
+            {llmProvider !== 'local' && (
+              <div className="relative">
+                <KeyRound className="w-3.5 h-3.5 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="password"
+                  value={llmApiKey}
+                  onChange={(e) => setLlmApiKey(e.target.value)}
+                  placeholder={`Paste your free ${llmProvider.toUpperCase()} API key (stored locally in browser)`}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3.5 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 font-mono"
+                />
               </div>
             )}
           </div>

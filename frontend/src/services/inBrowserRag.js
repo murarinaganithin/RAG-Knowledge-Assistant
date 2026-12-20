@@ -1,4 +1,5 @@
 import { SAMPLE_CORPUS } from '../data/sampleCorpus.js';
+import { generateWithFreeLlm } from './freeLlmClient.js';
 
 const STOPWORDS = new Set([
   'a', 'an', 'the', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
@@ -244,7 +245,7 @@ function isConversationalGreeting(qLower) {
   return false;
 }
 
-export function runInBrowserRAG(question, userDocs = []) {
+export async function runInBrowserRAG(question, userDocs = [], llmConfig = null) {
   const start = performance.now();
   const qLower = question.toLowerCase().trim();
 
@@ -378,17 +379,30 @@ export function runInBrowserRAG(question, userDocs = []) {
   }
 
   let answer;
-  if (selected.length === 0) {
-    const best = topChunks[0];
-    const tag = `[Source: ${best.filename}, Page: ${best.page}, Chunk: ${best.chunk_id}]`;
-    const firstTwo = best.text.split(/(?<=[.!?])\s+/).slice(0, 2).join(' ').trim();
-    answer = `${firstTwo} ${tag}`;
-  } else if (selected.length === 1) {
-    answer = `${selected[0].sentence} ${selected[0].citationTag}`;
-  } else {
-    answer = selected
-      .map(item => `• ${item.sentence} ${item.citationTag}`)
-      .join('\n\n');
+  let llmProviderUsed = 'local-grounded';
+
+  // Optional Free-Tier LLM synthesis (Groq / Gemini / OpenRouter) grounded in retrieved chunks
+  if (llmConfig && llmConfig.provider !== 'local' && llmConfig.apiKey) {
+    const llmResult = await generateWithFreeLlm(question, relevantChunks, llmConfig);
+    if (llmResult?.text) {
+      answer = llmResult.text;
+      llmProviderUsed = llmResult.provider;
+    }
+  }
+
+  if (!answer) {
+    if (selected.length === 0) {
+      const best = topChunks[0];
+      const tag = `[Source: ${best.filename}, Page: ${best.page}, Chunk: ${best.chunk_id}]`;
+      const firstTwo = best.text.split(/(?<=[.!?])\s+/).slice(0, 2).join(' ').trim();
+      answer = `${firstTwo} ${tag}`;
+    } else if (selected.length === 1) {
+      answer = `${selected[0].sentence} ${selected[0].citationTag}`;
+    } else {
+      answer = selected
+        .map(item => `• ${item.sentence} ${item.citationTag}`)
+        .join('\n\n');
+    }
   }
 
   const citations = [];
@@ -420,6 +434,7 @@ export function runInBrowserRAG(question, userDocs = []) {
     evidence_found: true,
     confidence_score: confidence,
     threshold_used: 0.33,
+    llm_provider: llmProviderUsed,
     retrieved_chunks: topChunks.slice(0, 4),
     citations,
     latency: {

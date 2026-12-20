@@ -1,6 +1,7 @@
+import os
 import time
 import re
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 import httpx
 
 from app.vector_store import HybridVectorStore
@@ -46,6 +47,22 @@ class RAGChain:
         """Executes full RAG pipeline and returns answer, citations, and evaluation metrics."""
         start_time = time.time()
 
+        # Step 0: Handle conversational greetings cleanly
+        q_clean = re.sub(r"[!?.]+$", "", question.lower().strip())
+        if q_clean in {"hi", "hello", "hey", "good morning", "good afternoon", "good evening", "help", "who are you", "what can you do"}:
+            return {
+                "question": question,
+                "answer": "Hello! I am your **RAG Knowledge Assistant** powered by LangChain & Hybrid Vector Search (TF-IDF + BM25 RRF). Ask me anything about your indexed documents or upload a PDF/TXT/MD file to query it!",
+                "evidence_found": True,
+                "confidence_score": 1.0,
+                "threshold_used": confidence_threshold,
+                "llm_provider": "conversational",
+                "retrieved_chunks": [],
+                "citations": [],
+                "latency": {"retrieval_seconds": 0.01, "total_seconds": round(time.time() - start_time, 3)},
+                "evaluation": {"recall_at_5": 1.0, "recall_hit": True, "faithfulness": 1.0, "relevance": 1.0, "latency_seconds": round(time.time() - start_time, 3)}
+            }
+
         # Step 1: Retrieval
         retrieval_start = time.time()
         retrieved_chunks = self.vector_store.search_hybrid(
@@ -57,6 +74,7 @@ class RAGChain:
 
         # Step 2: Check confidence & threshold
         max_score = max([c.get("score", 0.0) for c in retrieved_chunks]) if retrieved_chunks else 0.0
+        llm_provider_used = "local-grounded"
 
         if not retrieved_chunks or max_score < confidence_threshold:
             # Refusal Guardrail Triggered
@@ -65,7 +83,7 @@ class RAGChain:
             citations = []
         else:
             evidence_found = True
-            answer, citations = self._generate_grounded_answer(
+            answer, citations, llm_provider_used = self._generate_grounded_answer(
                 question=question,
                 chunks=retrieved_chunks,
                 llm_config=llm_config
@@ -88,6 +106,7 @@ class RAGChain:
             "evidence_found": evidence_found,
             "confidence_score": round(max_score, 4),
             "threshold_used": confidence_threshold,
+            "llm_provider": llm_provider_used,
             "retrieved_chunks": retrieved_chunks,
             "citations": citations,
             "latency": {
@@ -102,24 +121,55 @@ class RAGChain:
         question: str,
         chunks: List[Dict[str, Any]],
         llm_config: Optional[Dict[str, Any]] = None
-    ) -> (str, List[Dict[str, Any]]):
-        """Generates grounded answer using external LLM or high-fidelity local grounded extraction."""
-        # Check if external API requested
-        provider = (llm_config or {}).get("provider", "local").lower()
-        api_key = (llm_config or {}).get("api_key")
+    ) -> Tuple[str, List[Dict[str, Any]], str]:
+        """Generates grounded answer using free-tier/external LLM or local grounded extraction."""
+        cfg = llm_config or {}
+        provider = (cfg.get("provider") or "").lower().strip()
+        api_key = (cfg.get("api_key") or "").strip()
+        model = (cfg.get("model") or "").strip()
 
-        if provider == "gemini" and api_key:
-            external_ans = self._call_gemini(question, chunks, api_key)
-            if external_ans:
-                return external_ans, self._extract_citations_from_chunks(chunks)
+        # Priority: explicit request config -> environment variables (Groq, Gemini, OpenRouter, OpenAI)
+        attempts = []
+        if provider and api_key:
+            attempts.append((provider, api_key, model))
+        if os.getenv("GROQ_API_KEY"):
+            attempts.append(("groq", os.getenv("GROQ_API_KEY"), model or "llama-3.3-70b-versatile"))
+        if os.getenv("GEMINI_API_KEY"):
+            attempts.append(("gemini", os.getenv("GEMINI_API_KEY"), model or "gemini-2.0-flash"))
+        if os.getenv("OPENROUTER_API_KEY"):
+            attempts.append(("openrouter", os.getenv("OPENROUTER_API_KEY"), model or "meta-llama/llama-3.3-70b-instruct:free"))
+        if os.getenv("OPENAI_API_KEY"):
+            attempts.append(("openai", os.getenv("OPENAI_API_KEY"), model or "gpt-4o-mini"))
 
-        if provider == "openai" and api_key:
-            external_ans = self._call_openai(question, chunks, api_key)
+        for prov, key, mdl in attempts:
+            external_ans = None
+            if prov == "groq":
+                external_ans = self._call_openai_compatible(
+                    question, chunks, key,
+                    url="https://api.groq.com/openai/v1/chat/completions",
+                    model=mdl or "llama-3.3-70b-versatile"
+                )
+            elif prov == "gemini":
+                external_ans = self._call_gemini(question, chunks, key, model=mdl or "gemini-2.0-flash")
+            elif prov == "openrouter":
+                external_ans = self._call_openai_compatible(
+                    question, chunks, key,
+                    url="https://openrouter.ai/api/v1/chat/completions",
+                    model=mdl or "meta-llama/llama-3.3-70b-instruct:free",
+                    extra_headers={"HTTP-Referer": "https://murarinaganithin.github.io/RAG-Knowledge-Assistant/", "X-Title": "RAG Knowledge Assistant"}
+                )
+            elif prov == "openai":
+                external_ans = self._call_openai_compatible(
+                    question, chunks, key,
+                    url="https://api.openai.com/v1/chat/completions",
+                    model=mdl or "gpt-4o-mini"
+                )
             if external_ans:
-                return external_ans, self._extract_citations_from_chunks(chunks)
+                return external_ans, self._extract_citations_from_chunks(chunks), prov
 
         # High-Fidelity Local Grounded Extractor (deterministic, reproducible, zero API cost)
-        return self._local_grounded_generator(question, chunks)
+        ans, cites = self._local_grounded_generator(question, chunks)
+        return ans, cites, "local-grounded"
 
     def _local_grounded_generator(
         self,
@@ -200,46 +250,56 @@ class RAGChain:
                 })
         return citations
 
-    def _call_gemini(self, question: str, chunks: List[Dict[str, Any]], api_key: str) -> Optional[str]:
+    def _call_gemini(self, question: str, chunks: List[Dict[str, Any]], api_key: str, model: str = "gemini-2.0-flash") -> Optional[str]:
         """Calls Google Gemini API with RAG context."""
-        try:
-            context_str = "\n\n".join([
-                f"--- Document: {c.get('filename')}, Page: {c.get('page')}, Chunk: {c.get('chunk_id')} ---\n{c.get('text')}"
-                for c in chunks
-            ])
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={api_key}"
-            payload = {
-                "contents": [{
-                    "parts": [{"text": f"{SYSTEM_PROMPT}\n\nCONTEXT:\n{context_str}\n\nQUESTION: {question}"}]
-                }]
-            }
-            with httpx.Client(timeout=10.0) as client:
-                res = client.post(url, json=payload)
-                if res.status_code == 200:
-                    data = res.json()
-                    return data["candidates"][0]["content"]["parts"][0]["text"].strip()
-        except Exception:
-            pass
+        context_str = "\n\n".join([
+            f"--- Document: {c.get('filename')}, Page: {c.get('page')}, Chunk: {c.get('chunk_id')} ---\n{c.get('text')}"
+            for c in chunks
+        ])
+        for mdl in [model, "gemini-1.5-flash"]:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={api_key}"
+                payload = {
+                    "contents": [{
+                        "parts": [{"text": f"{SYSTEM_PROMPT}\n\nCONTEXT:\n{context_str}\n\nQUESTION: {question}"}]
+                    }]
+                }
+                with httpx.Client(timeout=12.0) as client:
+                    res = client.post(url, json=payload)
+                    if res.status_code == 200:
+                        data = res.json()
+                        return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+            except Exception:
+                pass
         return None
 
-    def _call_openai(self, question: str, chunks: List[Dict[str, Any]], api_key: str) -> Optional[str]:
-        """Calls OpenAI API with RAG context."""
+    def _call_openai_compatible(
+        self,
+        question: str,
+        chunks: List[Dict[str, Any]],
+        api_key: str,
+        url: str,
+        model: str,
+        extra_headers: Optional[Dict[str, str]] = None
+    ) -> Optional[str]:
+        """Calls OpenAI-compatible APIs (Groq, OpenRouter, OpenAI) with RAG context."""
         try:
             context_str = "\n\n".join([
                 f"--- Document: {c.get('filename')}, Page: {c.get('page')}, Chunk: {c.get('chunk_id')} ---\n{c.get('text')}"
                 for c in chunks
             ])
-            url = "https://api.openai.com/v1/chat/completions"
-            headers = {"Authorization": f"Bearer {api_key}"}
+            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+            if extra_headers:
+                headers.update(extra_headers)
             payload = {
-                "model": "gpt-4o-mini",
+                "model": model,
                 "messages": [
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": f"CONTEXT:\n{context_str}\n\nQUESTION: {question}"}
                 ],
                 "temperature": 0.1
             }
-            with httpx.Client(timeout=10.0) as client:
+            with httpx.Client(timeout=15.0) as client:
                 res = client.post(url, headers=headers, json=payload)
                 if res.status_code == 200:
                     data = res.json()
