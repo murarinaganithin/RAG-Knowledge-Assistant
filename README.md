@@ -12,9 +12,10 @@
 
 ## 🌟 Highlights
 
-- **Document-Grounded Q&A with LangChain**: Ingests, parses, and semantically chunks documents (PDF, TXT, Markdown) with LangChain's `RecursiveCharacterTextSplitter`, indexed into a hybrid vector store (dense cosine embeddings + lexical BM25 Okapi with Reciprocal Rank Fusion) for zero-hallucination document-grounded answers.
+- **Document-Grounded Q&A with LangChain**: Ingests, parses, and semantically chunks documents (PDF, TXT, Markdown) with LangChain's `RecursiveCharacterTextSplitter` (550–600 char chunks, 120 overlap), indexed into a **HybridVectorStore** combining `TfidfVectorizer` (unigrams + bigrams, sublinear TF, L2 norm, 25K features) + `BM25Okapi` via Reciprocal Rank Fusion (`k=60`, `α=0.55`).
+- **Free-Tier AI Synthesis + In-Browser Hybrid RAG**: Supports free-tier LLM synthesis via **Groq** (`openai/gpt-oss-20b` / `openai/gpt-oss-120b`), **Google Gemini** (`gemini-2.0-flash`), and **OpenRouter (`:free`)**, with an automatic **In-Browser Hybrid RAG** engine (`TF-IDF + BM25 + RRF`) and deterministic grounded extractor fallback so the app works offline or when cloud servers sleep.
 - **Evaluated on a 100-Question Test Set**: Quantitative evaluation achieving **90% Recall@5**, **92% Answer Faithfulness**, and a strict **100% refusal accuracy** on out-of-scope unanswerable questions.
-- **FastAPI REST APIs & React Frontend**: Ultra-responsive full-stack interface with interactive inline verifiable source citation inspectors and average end-to-end response time of **1.4s**.
+- **Responsive React 19 Frontend & Live Render FastAPI**: Interactive inline clickable `[Source: ...]` citation badges, confidence/latency telemetry, client-side & server-side PDF upload, and automatic connection to the live Render backend.
 
 ---
 
@@ -127,8 +128,8 @@ The repository includes pre-configured Infrastructure-as-Code files (`render.yam
 
 1. Click the **Deploy to Render** button above (or navigate to [Render Blueprints](https://dashboard.render.com/select-repo?type=blueprint)).
 2. Select your repository `murarinaganithin/RAG-Knowledge-Assistant`. Render will automatically detect `render.yaml`.
-3. Click **Apply**. Within 2-3 minutes, your live FastAPI API URL will be ready (e.g. `https://rag-knowledge-assistant-api.onrender.com`).
-4. On the frontend site ([Live Site](https://murarinaganithin.github.io/RAG-Knowledge-Assistant/)), click the **"Connect Cloud"** button in the header and paste your Render URL.
+3. Optionally set any free-tier LLM environment variable (`GROQ_API_KEY`, `GEMINI_API_KEY`, or `OPENROUTER_API_KEY`) and click **Apply**.
+4. The live FastAPI backend is deployed at **[https://rag-knowledge-assistant-api-fdwl.onrender.com](https://rag-knowledge-assistant-api-fdwl.onrender.com)** (and the GitHub Pages frontend connects to it automatically, or you can override it anytime via **Connect Cloud**).
 
 ---
 
@@ -149,8 +150,9 @@ The repository includes pre-configured Infrastructure-as-Code files (`render.yam
 
 ## 🌐 Live Deployment
 
-- **GitHub Repository**: [https://github.com/murarinaganithin/RAG-Knowledge-Assistant](https://github.com/murarinaganithin/RAG-Knowledge-Assistant)
 - **Live Frontend (GitHub Pages)**: [https://murarinaganithin.github.io/RAG-Knowledge-Assistant/](https://murarinaganithin.github.io/RAG-Knowledge-Assistant/)
+- **Live Backend API (Render)**: [https://rag-knowledge-assistant-api-fdwl.onrender.com](https://rag-knowledge-assistant-api-fdwl.onrender.com) ([Swagger Docs](https://rag-knowledge-assistant-api-fdwl.onrender.com/docs) • [Health Check](https://rag-knowledge-assistant-api-fdwl.onrender.com/api/status))
+- **GitHub Repository**: [https://github.com/murarinaganithin/RAG-Knowledge-Assistant](https://github.com/murarinaganithin/RAG-Knowledge-Assistant)
 - **1-Click Render Deploy**: [Deploy on Render](https://render.com/deploy?repo=https://github.com/murarinaganithin/RAG-Knowledge-Assistant)
 
 ---
