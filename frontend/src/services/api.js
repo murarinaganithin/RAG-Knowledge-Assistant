@@ -6,15 +6,9 @@ import { getLlmConfig } from './freeLlmClient';
 // Key for custom user-configured cloud API URL (Render, Railway, Hugging Face)
 const API_URL_KEY = 'rag_cloud_backend_api_url';
 const USER_DOCS_KEY = 'rag_user_uploaded_docs';
+const DEFAULT_RENDER_API_URL = 'https://rag-knowledge-assistant-api-fdwl.onrender.com';
 
 function shouldTryBackend() {
-  const custom = localStorage.getItem(API_URL_KEY);
-  if (custom && custom.trim()) return true;
-  if (import.meta.env?.VITE_API_URL) return true;
-  // Only probe relative /api on local dev/server, not on static GitHub Pages
-  if (typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
-    return false;
-  }
   return true;
 }
 
@@ -25,6 +19,9 @@ export function getApiBaseUrl() {
   }
   if (import.meta.env?.VITE_API_URL) {
     return import.meta.env.VITE_API_URL.replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('github.io')) {
+    return DEFAULT_RENDER_API_URL;
   }
   return '/api';
 }

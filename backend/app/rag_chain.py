@@ -133,7 +133,7 @@ class RAGChain:
         if provider and api_key:
             attempts.append((provider, api_key, model))
         if os.getenv("GROQ_API_KEY"):
-            attempts.append(("groq", os.getenv("GROQ_API_KEY"), model or "llama-3.3-70b-versatile"))
+            attempts.append(("groq", os.getenv("GROQ_API_KEY"), model or "openai/gpt-oss-20b"))
         if os.getenv("GEMINI_API_KEY"):
             attempts.append(("gemini", os.getenv("GEMINI_API_KEY"), model or "gemini-2.0-flash"))
         if os.getenv("OPENROUTER_API_KEY"):
@@ -144,11 +144,14 @@ class RAGChain:
         for prov, key, mdl in attempts:
             external_ans = None
             if prov == "groq":
-                external_ans = self._call_openai_compatible(
-                    question, chunks, key,
-                    url="https://api.groq.com/openai/v1/chat/completions",
-                    model=mdl or "llama-3.3-70b-versatile"
-                )
+                for groq_mdl in dict.fromkeys([m for m in [mdl, "openai/gpt-oss-20b", "openai/gpt-oss-120b", "llama-3.3-70b-versatile", "qwen/qwen3.8-27b"] if m]):
+                    external_ans = self._call_openai_compatible(
+                        question, chunks, key,
+                        url="https://api.groq.com/openai/v1/chat/completions",
+                        model=groq_mdl
+                    )
+                    if external_ans:
+                        break
             elif prov == "gemini":
                 external_ans = self._call_gemini(question, chunks, key, model=mdl or "gemini-2.0-flash")
             elif prov == "openrouter":

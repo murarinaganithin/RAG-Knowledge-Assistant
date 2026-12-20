@@ -10,10 +10,10 @@ export const FREE_LLM_PROVIDERS = [
   },
   {
     id: 'groq',
-    name: 'Groq (Free Tier — Llama 3.3 70B)',
-    model: 'llama-3.3-70b-versatile',
+    name: 'Groq (Free Tier — GPT-OSS 20B / Llama 3.3)',
+    model: 'openai/gpt-oss-20b',
     keyUrl: 'https://console.groq.com/keys',
-    note: 'Ultra-fast free API credits (14,400 req/day, no credit card).'
+    note: 'Ultra-fast free API credits (no credit card required).'
   },
   {
     id: 'gemini',
@@ -95,26 +95,28 @@ export async function generateWithFreeLlm(question, chunks, llmConfig) {
     }
 
     if (provider === 'groq') {
-      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model: model || 'llama-3.3-70b-versatile',
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: `CONTEXT:\n${contextStr}\n\nQUESTION: ${question}` }
-          ],
-          temperature: 0.1
-        }),
-        signal: AbortSignal.timeout(12000)
-      });
-      if (res.ok) {
-        const data = await res.json();
-        const text = data?.choices?.[0]?.message?.content?.trim();
-        if (text) return { text, provider: 'groq' };
+      for (const groqModel of [...new Set([model, 'openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'qwen/qwen3.8-27b'].filter(Boolean))]) {
+        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            model: groqModel,
+            messages: [
+              { role: 'system', content: SYSTEM_PROMPT },
+              { role: 'user', content: `CONTEXT:\n${contextStr}\n\nQUESTION: ${question}` }
+            ],
+            temperature: 0.1
+          }),
+          signal: AbortSignal.timeout(12000)
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const text = data?.choices?.[0]?.message?.content?.trim();
+          if (text) return { text, provider: 'groq' };
+        }
       }
     }
 
